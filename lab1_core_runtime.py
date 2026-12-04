@@ -19,10 +19,10 @@ class TinyMLP(nn.Module):
 torch_model = TinyMLP().eval()
 sample_input = torch.randn(1, 128)
 
-# 1. Convert PyTorch model to OpenVINO Model
+# PyTorch model to OpenVINO Model
 ov_model = ov.convert_model(torch_model, example_input=sample_input)
 
-# 2. Save as OpenVINO IR (.xml graph + .bin weights)
+# OpenVINO IR (.xml graph + .bin weights)
 ov.save_model(ov_model, "tiny_mlp.xml")
 
 # 3. Compile for CPU
@@ -30,7 +30,6 @@ core = ov.Core()
 print("Available devices:", core.available_devices)
 compiled_model = core.compile_model(ov_model, "CPU")
 
-# 4. Verify numerical accuracy against PyTorch
 with torch.no_grad():
     pt_out = torch_model(sample_input).numpy()
 
