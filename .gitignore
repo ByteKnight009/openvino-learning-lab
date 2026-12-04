@@ -1,0 +1,16 @@
+# Python & virtual environments
+.venv/
+openvino_env/
+__pycache__/
+*.py[cod]
+
+# Generated OpenVINO IR & model weights
+*.bin
+*.xml
+*.onnx
+*.pt
+*.pth
+
+# IDE / OS
+.vscode/
+Thumbs.db
