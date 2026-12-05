@@ -254,3 +254,45 @@ $$T_{\text{total}} = T_{\text{overhead}} + T_{\text{compute}}(B)$$
 | **Scaling with $B$** | $T_{\text{compute}}$ grows steeply once all 10 cores are saturated | $T_{\text{compute}}$ stays flat until all 80 EUs are saturated |
 
 At small batches, most of the GPU's 80 EUs sit idle; at large batches, all 80 EUs fire in parallel in `float16`, overtaking the 10-core CPU.
+
+---
+
+## 14. Standalone C++ Inference Application (`cpp_lab`)
+
+### Setup & Prerequisites
+- **SDK:** Downloaded the official OpenVINO `2026.5.0` Windows C++ Runtime archive and extracted it to `C:\OpenVINO_Workspace\openvino_cpp` (provides C++ headers, `.lib` import libraries, and `runtime\cmake\OpenVINOConfig.cmake`).
+- **Toolchain:** CMake `4.4.3` + Visual Studio 18 Build Tools (MSVC `cl.exe`).
+
+### CMake Configuration & Build
+`CMakeLists.txt` locates the runtime via `find_package(OpenVINO REQUIRED COMPONENTS Runtime)` and links the `openvino::runtime` target:
+
+```powershell
+# 1. Configure
+cmake -B build -DOpenVINO_DIR="C:\OpenVINO_Workspace\openvino_cpp\runtime\cmake"
+
+# 2. Build Release binary
+cmake --build build --config Release
+
+# 3. Expose OpenVINO & oneTBB DLLs for the current session
+$env:PATH = "C:\OpenVINO_Workspace\openvino_cpp\runtime\bin\intel64\Release;C:\OpenVINO_Workspace\openvino_cpp\runtime\3rdparty\tbb\bin;$env:PATH"
+
+# 4. Run standalone binary (zero Python / zero PyTorch)
+.\build\Release\tiny_mlp_infer.exe ..\tiny_mlp.xml CPU
+```
+
+### Key C++ API Takeaways (`main.cpp`)
+- **Explicit Overload for Dynamic Shapes:** Passing a bare initializer list `{1, 128}` to `model->reshape()` causes an MSVC overload ambiguity (`error C2668`); wrap it explicitly as `model->reshape(ov::PartialShape{1, 128})`.
+- **Zero-Copy Input Wrapping:** `ov::Tensor(ov::element::f32, {1, 128}, input_data.data())` wraps the `std::vector<float>` buffer directly without copying.
+- **Direct Output Access:** `infer_request.get_output_tensor().data<const float>()` reads raw output logits directly from the pre-allocated output buffer.
+
+### End-to-End CPU Latency Progression (`TinyMLP`, `[1, 128]`)
+
+| Setup | Latency | Speedup vs. PyTorch |
+| :--- | :--- | :--- |
+| **PyTorch Eager (Python)** | `449.00 µs` (avg) | `1.0x` |
+| **OpenVINO Runtime (Python)** | `254.60 µs` (avg) | `1.76x` |
+| **OpenVINO Runtime (C++ `tiny_mlp_infer.exe`)** | **`83.05 µs`** (avg, 10k runs) | **`5.41x`** |
+| **`benchmark_app` (C++ median)** | `41.10 µs` (median) | `~10.9x` |
+
+- **Why C++ Beat Python OpenVINO by ~3x:** Removing the Python loop and Python $\leftrightarrow$ C++ binding overhead saved ~170 µs per inference—critical on a small model where the actual AVX2 math takes ~39 µs.
+- **Average vs. Median:** `83.05 µs` is the arithmetic mean (which absorbs Windows OS scheduling spikes), whereas `benchmark_app`'s `41.10 µs` is the median.
