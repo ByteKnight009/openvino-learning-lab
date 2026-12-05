@@ -109,25 +109,25 @@ OpenVINO follows a decoupled architecture that maps directly to the `src/` direc
   [ PyTorch / ONNX / TF / IR ]
                │
                ▼
-  1. Frontends (src/frontends/)     ──► Parses framework graphs into ov::Model
+1. Frontends (src/frontends/)     ──► Parses framework graphs into ov::Model
                │
                ▼
-  2. Core & IR (src/core/)          ──► Hardware-independent graph (ov::Model),
+2. Core & IR (src/core/)          ──► Hardware-independent graph (ov::Model),
                │                        shape inference, & common optimizations
                ▼
-  3. Plugins (src/plugins/)         ──► Hardware backends (CPU, GPU, NPU, AUTO)
+3. Plugins (src/plugins/)         ──► Hardware backends (CPU, GPU, NPU, AUTO)
                │                        that fuse ops & emit ov::CompiledModel
                ▼
-  4. Runtime Execution              ──► InferRequest executes on hardware (oneTBB)
+4. Runtime Execution              ──► InferRequest executes on hardware (oneTBB)
 ```
 
 - **Bindings (`src/bindings/`):** Thin wrappers exposing the C++ core to Python, C, and Node.js. Learning the Python API (`ov.Core`, `ov.Model`, `ov.Tensor`) mirrors ~90% of the C++ API (`ov::Core`, `ov::Model`, `ov::Tensor`).
 - **What Inference Engineering Means (Contribution Layers):**
   Instead of only calling `compile_model()` as a user, inference engineers optimize the C++ compiler, graph optimizer, and runtime *behind* those APIs:
-  1. **Frontends (`src/frontends/pytorch/`, `onnx/`, `jax/`):** Translating framework ops (e.g., PyTorch `aten::reverse` or `quantized::relu6`) into OpenVINO ops + numerical layer tests *(best starting point for first PRs)*.
-  2. **Core & Graph Transformations (`src/core/`, `src/common/transformations/`):** Hardware-independent compiler passes that rewrite `ov::Model` graphs, improve dynamic shape inference, or extend `PrePostProcessor`.
-  3. **Device Plugins (`src/plugins/intel_cpu/`, `intel_gpu/`):** Pure performance engineering—operator fusion rules, static memory planning, threading, and low-level JIT SIMD/kernel emitters (AVX, ARM, RISC-V).
-  4. **APIs & Bindings (`src/bindings/`):** Exposing C++ capabilities cleanly to Python/C/Node.js and improving `torch.compile` integration.
+1. **Frontends (`src/frontends/pytorch/`, `onnx/`, `jax/`):** Translating framework ops (e.g., PyTorch `aten::reverse` or `quantized::relu6`) into OpenVINO ops + numerical layer tests *(best starting point for first PRs)*.
+2. **Core & Graph Transformations (`src/core/`, `src/common/transformations/`):** Hardware-independent compiler passes that rewrite `ov::Model` graphs, improve dynamic shape inference, or extend `PrePostProcessor`.
+3. **Device Plugins (`src/plugins/intel_cpu/`, `intel_gpu/`):** Pure performance engineering—operator fusion rules, static memory planning, threading, and low-level JIT SIMD/kernel emitters (AVX, ARM, RISC-V).
+4. **APIs & Bindings (`src/bindings/`):** Exposing C++ capabilities cleanly to Python/C/Node.js and improving `torch.compile` integration.
 
 ---
 
@@ -141,8 +141,8 @@ Once `compile_model()` finishes, every inference follows **5 explicit steps**:
 2. **Preprocess Input & Wrap in `ov.Tensor`:** Converts raw data into a numeric array matching the model's exact shape and dtype (e.g., `[1, 128]`, `float32`) and wraps it in an `ov.Tensor` (often zero-copy over NumPy or C++ `float*`).
 3. **Bind Input (`set_input_tensor`):** Attaches the input `ov.Tensor` to the model's input port.
 4. **Execute Forward Pass (`infer()` or `start_async()`):** Runs the compiled, fused kernels on target hardware:
-   - **Synchronous (`infer()`):** Blocks until computation finishes.
-   - **Asynchronous (`start_async()` + `wait()`):** Runs in the background on OpenVINO's thread pool so the app can preprocess the next input concurrently.
+  - **Synchronous (`infer()`):** Blocks until computation finishes.
+  - **Asynchronous (`start_async()` + `wait()`):** Runs in the background on OpenVINO's thread pool so the app can preprocess the next input concurrently.
 5. **Read Output & Postprocess (`get_output_tensor`):** Reads raw output logits and converts them into final predictions (e.g., `argmax`, bounding boxes, decoded tokens).
 
 ---
@@ -178,8 +178,8 @@ benchmark_app -m tiny_mlp.xml -d GPU -hint latency -shape "[1,128]" -t 10
   __module.net.1/...  Status.NOT_RUN    layerType: Gelu             execType: undef             realTime: 0.000 ms
   __module.net.2/...  Status.EXECUTED   layerType: FullyConnected   execType: brgemm_avx2_f32   realTime: 0.009 ms
   ```
-  - `Gelu` shows `Status.NOT_RUN` (`0.000 ms`) because oneDNN fused `MatMul + Bias + GELU` into a single JIT-compiled **`brgemm_avx2_f32`** kernel.
-  - **`brgemm`** = Batch-Reduce GEMM (cache-friendly matrix multiply); **`avx2`** = 256-bit SIMD vector registers (8 `float32` values per instruction via Xbyak JIT assembly); **`f32`** = 32-bit float. Bias + GELU execute directly inside `YMM` registers before writing to RAM once.
+- `Gelu` shows `Status.NOT_RUN` (`0.000 ms`) because oneDNN fused `MatMul + Bias + GELU` into a single JIT-compiled **`brgemm_avx2_f32`** kernel.
+- **`brgemm`** = Batch-Reduce GEMM (cache-friendly matrix multiply); **`avx2`** = 256-bit SIMD vector registers (8 `float32` values per instruction via Xbyak JIT assembly); **`f32`** = 32-bit float. Bias + GELU execute directly inside `YMM` registers before writing to RAM once.
 - **`LATENCY` vs. `THROUGHPUT` (Streams, Threads & Amdahl's Law):**
   - **`LATENCY`** runs 1 synchronous request with 10 threads (**intra-op parallelism**) and **disables Hyper-Threading** to prevent logical threads on the same physical core from fighting over L1/L2 cache and execution units (fastest single response: **41.10 µs**).
   - **`THROUGHPUT`** avoids Amdahl's Law on tiny matrices by splitting the CPU into **8 independent async streams** with **Hyper-Threading enabled** (**inter-op parallelism**). Individual request latency rises to 116.60 µs, but total system output jumps **1.71x** to **18,388.37 FPS**.
@@ -208,3 +208,49 @@ benchmark_app -m tiny_mlp.xml -d GPU -hint latency -shape "[1,128]" -t 10
   - **Read / Compile:** `28.12 ms` read (`NETWORK_NAME: onnx_Frontend_IR`), `71.30 ms` compile.
   - **Fusion & Kernel Selection:** `Gelu` fused (`NOT_RUN`), Layer 1 used `brgemm_avx2_f32` (`0.023 ms`), Layer 2 switched to lightweight `gemm_mlas_f32` (`0.002 ms`).
   - **Performance:** Median latency dropped to **26.00 µs** (**14,531.49 FPS**).
+
+---
+
+## 13. CPU vs. GPU Batch-Size Crossover Experiment (`tiny_mlp.xml`)
+
+### Benchmark Sweep Command
+Used `tiny_mlp.xml` (which has a dynamic input shape `[?,?]`) to sweep batch sizes across CPU and integrated GPU:
+
+```powershell
+$batches = @(1, 256, 1024, 4096, 16384)
+foreach ($b in$batches) {
+    foreach ($dev in @("CPU", "GPU")) {
+        Write-Host "`n=== $dev | Batch: $b ===" -ForegroundColor Cyan
+        benchmark_app -m tiny_mlp.xml -d $dev -hint latency -shape "[$b,128]" -t 5 |
+            Select-String -Pattern "Compile model took|Median:|Throughput:"
+    }
+}
+```
+*(Note: Because `tiny_mlp.xml` has no explicit batch layout, `benchmark_app` reports `Throughput` in batches/sec; compare **Median Latency** directly or compute `Throughput × Batch Size` for total samples/sec.)*
+
+### Observed Behavior
+- **Small Batches (`1`, `256`):** **CPU wins** easily.
+- **Large Batches (`4096`, `16384`):** **GPU overtakes CPU.**
+
+### Why the Crossover Happens
+Every inference takes two components of time:
+
+$$T_{\text{total}} = T_{\text{overhead}} + T_{\text{compute}}(B)$$
+
+1. **Amortizing the Fixed Dispatch Tax ($T_{\text{overhead}}$):**
+   - **CPU:** Virtually zero dispatch overhead (~1–5 µs) because the CPU is already running the host program and owns system RAM directly.
+   - **GPU:** Pays a fixed **~250–300 µs** OpenCL host-to-device tax on *every* call (command packaging, Windows graphics driver handoff, waking the GPU, and signaling completion).
+   - At $B = 1$, that ~300 µs tax is ~90% of total GPU runtime. At $B = 4096$, it averages to less than **0.07 µs per sample** and becomes negligible.
+2. **Arithmetic Intensity (Memory-Bound $\rightarrow$ Compute-Bound):**
+   - In Layer 1 (`[B, 128] × [128, 256]`), the weight matrix $W_1$ is read from memory once and reused across all $B$ input vectors.
+   - At $B = 1$ (**memory-bound**), compute units sit idle waiting on weight reads for a single vector.
+   - At $B = 4096$ (**compute-bound**), total math (FLOPs) scales **$4,096\times$** while weight memory reads stay **$1\times$**. High arithmetic intensity shifts the bottleneck from memory/dispatch latency to raw compute throughput.
+3. **Hardware Parallelism & Precision (`FP32` vs. `FP16`):**
+
+| Factor | CPU | Integrated GPU |
+| :--- | :--- | :--- |
+| **Parallelism** | 10 cores with AVX2 (fast cores, lower core count) | **80 Execution Units (EUs)** built for massive thread-level parallelism |
+| **Default Precision** | `float32` | **`float16`** (2x less memory traffic, higher math throughput per EU) |
+| **Scaling with $B$** | $T_{\text{compute}}$ grows steeply once all 10 cores are saturated | $T_{\text{compute}}$ stays flat until all 80 EUs are saturated |
+
+At small batches, most of the GPU's 80 EUs sit idle; at large batches, all 80 EUs fire in parallel in `float16`, overtaking the 10-core CPU.
