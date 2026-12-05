@@ -12,9 +12,9 @@
 ## 2. The 4-Step OpenVINO User Pipeline
 1. **Take a trained model** from PyTorch, ONNX, or Hugging Face.
 2. **Convert to OpenVINO IR (Intermediate Representation)** via `ov.convert_model()` and `ov.save_model()`:
-   - `.xml` — Graph topology (layers, connections, attributes like `transpose_b="true"`).
-   - `.bin` — Raw model weights (compressed to FP16 by default when saved).
-   - *Note:* Once exported to `.xml` + `.bin`, PyTorch is no longer needed to run the model.
+  - `.xml` — Graph topology (layers, connections, attributes like `transpose_b="true"`).
+  - `.bin` — Raw model weights (compressed to FP16 by default when saved).
+  - *Note:* Once exported to `.xml` + `.bin`, PyTorch is no longer needed to run the model.
 3. **Optimize / Compress (Optional)** via NNCF or `optimum-intel` (e.g., FP32 $\rightarrow$ INT8 / INT4 quantization).
 4. **Compile & Infer** via `ov.Core().compile_model(model, device_name="CPU")` (or `"GPU"`, `"AUTO"`).
 
@@ -47,7 +47,7 @@
 
 ---
 
-## 5. Core API Methods (`ov.Model` vs. `ov.CompiledModel`)
+## 6. Core API Methods (`ov.Model` vs. `ov.CompiledModel`)
 
 - **`ov.Model`**: A hardware-independent math graph in memory. You can inspect it, reshape inputs, quantize it, or save it—**you cannot run inference on it yet**.
 - **`ov.CompiledModel`**: A hardware-specific compiled executable (e.g., fused AVX kernels for CPU or shaders for GPU)—**ready to run inference**.
@@ -65,7 +65,7 @@
 
 ---
 
-## 6. Detailed Workflow Stages
+## 7. Detailed Workflow Stages
 
 ### A. Model Preparation
 - **Translation (`ov.convert_model`):** Maps framework ops (e.g., `aten::linear`, `aten::gelu`) to OpenVINO's standard op set (`MatMul`, `Add`, `Gelu`).
@@ -82,16 +82,16 @@ Reduces numerical precision (FP32/FP16 $\rightarrow$ INT8/INT4/3-bit) for 2x–4
 ### C. Running Inference (The 4-Object Lifecycle)
 1. **`ov.Core()`:** Runtime manager that discovers hardware plugins (`CPU`, `GPU`, `NPU`) and manages global settings like model caching.
 2. **`core.compile_model(model, device, config)`:** Performs operator fusion, static memory planning, and kernel selection. Supports **Performance Hints**:
-   - `LATENCY` — Fastest single request (uses all CPU cores on 1 inference).
-   - `THROUGHPUT` — Max total requests/sec (splits CPU cores into parallel streams).
+  - `LATENCY` — Fastest single request (uses all CPU cores on 1 inference).
+  - `THROUGHPUT` — Max total requests/sec (splits CPU cores into parallel streams).
 3. **`InferRequest`:** Owns pre-allocated input/output buffers for an inference run.
-   - **Synchronous (`compiled_model(x)` / `infer()`):** Blocks until finished; simplest for single-stream latency.
-   - **Asynchronous (`AsyncInferQueue` / `start_async()`):** Runs multiple requests in parallel on OpenVINO's **oneTBB** C++ thread pool, bypassing Python's GIL.
+  - **Synchronous (`compiled_model(x)` / `infer()`):** Blocks until finished; simplest for single-stream latency.
+  - **Asynchronous (`AsyncInferQueue` / `start_async()`):** Runs multiple requests in parallel on OpenVINO's **oneTBB** C++ thread pool, bypassing Python's GIL.
 4. **Device Routing (`AUTO` / `MULTI`):** Passing `"AUTO"` starts inference immediately on CPU while compiling for GPU in the background, then seamlessly switches to GPU once ready.
 
 ---
 
-## 7. Deployment Options
+## 8. Deployment Options
 
 | Option | How It Works | When to Use |
 | :--- | :--- | :--- |
@@ -101,9 +101,9 @@ Reduces numerical precision (FP32/FP16 $\rightarrow$ INT8/INT4/3-bit) for 2x–4
 
 ---
 
-## 8. High-Level Architecture & Inference Engineering
+## 9. High-Level Architecture & Inference Engineering
 
-OpenVINO follows a decoupled, 5-layer architecture (mapping directly to the `src/` directories in the C++ repo):
+OpenVINO follows a decoupled architecture that maps directly to the `src/` directories in the C++ repository:
 
 ```text
   [ PyTorch / ONNX / TF / IR ]
@@ -122,36 +122,44 @@ OpenVINO follows a decoupled, 5-layer architecture (mapping directly to the `src
 ```
 
 - **Bindings (`src/bindings/`):** Thin wrappers exposing the C++ core to Python, C, and Node.js. Learning the Python API (`ov.Core`, `ov.Model`, `ov.Tensor`) mirrors ~90% of the C++ API (`ov::Core`, `ov::Model`, `ov::Tensor`).
-- **Inference Engineering (Contribution Layers):**
-  1. **Frontends (`src/frontends/`):** Translating framework ops (e.g., PyTorch `aten::*`) into OpenVINO ops + numerical layer tests *(best starting point for first PRs)*.
-  2. **Core & Transformations (`src/core/`, `src/common/transformations/`):** Hardware-independent graph rewrite passes, dynamic shape inference, and `PrePostProcessor` ops.
-  3. **Device Plugins (`src/plugins/intel_cpu/`, `intel_gpu/`):** Operator fusion rules, static memory planning, threading, and JIT SIMD/kernel emitters.
-  4. **APIs & Bindings (`src/bindings/`):** Exposing C++ capabilities cleanly to Python/C/JS and `torch.compile`.
+- **What Inference Engineering Means (Contribution Layers):**
+  Instead of only calling `compile_model()` as a user, inference engineers optimize the C++ compiler, graph optimizer, and runtime *behind* those APIs:
+  1. **Frontends (`src/frontends/pytorch/`, `onnx/`, `jax/`):** Translating framework ops (e.g., PyTorch `aten::reverse` or `quantized::relu6`) into OpenVINO ops + numerical layer tests *(best starting point for first PRs)*.
+  2. **Core & Graph Transformations (`src/core/`, `src/common/transformations/`):** Hardware-independent compiler passes that rewrite `ov::Model` graphs, improve dynamic shape inference, or extend `PrePostProcessor`.
+  3. **Device Plugins (`src/plugins/intel_cpu/`, `intel_gpu/`):** Pure performance engineering—operator fusion rules, static memory planning, threading, and low-level JIT SIMD/kernel emitters (AVX, ARM, RISC-V).
+  4. **APIs & Bindings (`src/bindings/`):** Exposing C++ capabilities cleanly to Python/C/Node.js and improving `torch.compile` integration.
 
 ---
 
-## 9. What Inference Actually Is (Step-by-Step)
+## 10. What Inference Actually Is (Step-by-Step)
 
-- **Training** = Forward pass $\rightarrow$ loss $\rightarrow$ backpropagation $\rightarrow$ weight update.
-- **Inference** = **Forward pass only** ($y = f(x)$ with frozen weights, zero gradients).
+- **Training** = Forward pass $\rightarrow$ calculate loss $\rightarrow$ backpropagation (gradients) $\rightarrow$ update weights.
+- **Inference** = **Forward pass only**. Weights are frozen, no gradients are computed, and the model acts as a pure mathematical function $y = f(x)$.
 
-Once `compile_model()` finishes, every inference follows 5 explicit steps:
-1. **Create Workspace (`create_infer_request`):** Allocates an `InferRequest` holding dedicated input, intermediate, and output buffers so parallel requests never overwrite each other.
-2. **Preprocess & Wrap (`ov.Tensor`):** Converts raw data into the exact expected shape & dtype (`[1, 128]`, `f32`) and wraps the memory buffer (often zero-copy over NumPy or `float*`).
-3. **Bind Input (`set_input_tensor`):** Attaches the input tensor to the model's input port.
-4. **Execute (`infer()` or `start_async()`):** Runs the compiled, fused kernels on hardware (synchronous for single-request latency; asynchronous for parallel throughput).
-5. **Read & Postprocess (`get_output_tensor`):** Reads raw output logits and converts them into final predictions (e.g., `argmax`, bounding boxes, decoded tokens).
+Once `compile_model()` finishes, every inference follows **5 explicit steps**:
+1. **Create an Inference Request (`create_infer_request`):** Allocates an `InferRequest` (workspace) holding dedicated input, intermediate, and output memory buffers so multiple requests can run in parallel without overwriting each other.
+2. **Preprocess Input & Wrap in `ov.Tensor`:** Converts raw data into a numeric array matching the model's exact shape and dtype (e.g., `[1, 128]`, `float32`) and wraps it in an `ov.Tensor` (often zero-copy over NumPy or C++ `float*`).
+3. **Bind Input (`set_input_tensor`):** Attaches the input `ov.Tensor` to the model's input port.
+4. **Execute Forward Pass (`infer()` or `start_async()`):** Runs the compiled, fused kernels on target hardware:
+   - **Synchronous (`infer()`):** Blocks until computation finishes.
+   - **Asynchronous (`start_async()` + `wait()`):** Runs in the background on OpenVINO's thread pool so the app can preprocess the next input concurrently.
+5. **Read Output & Postprocess (`get_output_tensor`):** Reads raw output logits and converts them into final predictions (e.g., `argmax`, bounding boxes, decoded tokens).
 
 ---
 
-## 10. `benchmark_app` Lab & Performance Analysis (`tiny_mlp.xml`)
+## 11. `benchmark_app` Lab & Performance Analysis (`tiny_mlp.xml`)
 
 ### Commands Used
 Because `tiny_mlp.xml` was exported with a dynamic input shape `[?,?]`, `-shape "[1,128]"` is required so `benchmark_app` knows what size random input tensor to generate:
 
 ```powershell
+# 1. CPU Latency + per-layer performance counters (-pc)
 benchmark_app -m tiny_mlp.xml -d CPU -hint latency -shape "[1,128]" -t 10 -pc
+
+# 2. CPU Throughput (parallel async streams)
 benchmark_app -m tiny_mlp.xml -d CPU -hint throughput -shape "[1,128]" -t 10
+
+# 3. GPU Latency
 benchmark_app -m tiny_mlp.xml -d GPU -hint latency -shape "[1,128]" -t 10
 ```
 
@@ -163,22 +171,40 @@ benchmark_app -m tiny_mlp.xml -d GPU -hint latency -shape "[1,128]" -t 10
 | **CPU Throughput** | 8 streams (async) | 12 (HT On) | 116.60 µs | **18,388.37 FPS** | 163.33 ms |
 | **GPU Latency** | 1 stream (sync) | — (`f16`, 80 EUs) | 328.10 µs | 2,468.73 FPS | 8,347.22 ms |
 
-### Key Takeaways
+### Deep-Dive Takeaways
 - **Live Proof of Operator Fusion (`-pc` output):**
   ```text
-  __module.net.0/...  EXECUTED   FullyConnected   brgemm_avx2_f32   0.030 ms
-  __module.net.1/...  NOT_RUN    Gelu             undef             0.000 ms
-  __module.net.2/...  EXECUTED   FullyConnected   brgemm_avx2_f32   0.009 ms
+  __module.net.0/...  Status.EXECUTED   layerType: FullyConnected   execType: brgemm_avx2_f32   realTime: 0.030 ms
+  __module.net.1/...  Status.NOT_RUN    layerType: Gelu             execType: undef             realTime: 0.000 ms
+  __module.net.2/...  Status.EXECUTED   layerType: FullyConnected   execType: brgemm_avx2_f32   realTime: 0.009 ms
   ```
-  `Gelu` shows `NOT_RUN` (`0.000 ms`) because oneDNN fused `MatMul + Bias + GELU` into a single JIT-compiled **`brgemm_avx2_f32`** (Batch-Reduce GEMM on 256-bit AVX2 registers, 8 `f32` values/instruction) kernel, keeping intermediate values in CPU registers instead of bouncing to RAM.
-- **`LATENCY` vs. `THROUGHPUT`:**
-  - **`LATENCY`** throws 10 threads at 1 synchronous request and disables Hyper-Threading to avoid core/cache contention (fastest single response: **41.10 µs**).
-  - **`THROUGHPUT`** avoids Amdahl's Law on small ops by splitting the CPU into **8 async streams** with Hyper-Threading enabled—individual latency rises to 116.60 µs, but total throughput jumps **1.71x** to **18,388 FPS**.
+  - `Gelu` shows `Status.NOT_RUN` (`0.000 ms`) because oneDNN fused `MatMul + Bias + GELU` into a single JIT-compiled **`brgemm_avx2_f32`** kernel.
+  - **`brgemm`** = Batch-Reduce GEMM (cache-friendly matrix multiply); **`avx2`** = 256-bit SIMD vector registers (8 `float32` values per instruction via Xbyak JIT assembly); **`f32`** = 32-bit float. Bias + GELU execute directly inside `YMM` registers before writing to RAM once.
+- **`LATENCY` vs. `THROUGHPUT` (Streams, Threads & Amdahl's Law):**
+  - **`LATENCY`** runs 1 synchronous request with 10 threads (**intra-op parallelism**) and **disables Hyper-Threading** to prevent logical threads on the same physical core from fighting over L1/L2 cache and execution units (fastest single response: **41.10 µs**).
+  - **`THROUGHPUT`** avoids Amdahl's Law on tiny matrices by splitting the CPU into **8 independent async streams** with **Hyper-Threading enabled** (**inter-op parallelism**). Individual request latency rises to 116.60 µs, but total system output jumps **1.71x** to **18,388.37 FPS**.
 - **Why CPU Beat Integrated GPU by ~8x Here:**
-  - **Compile Time (`8.3s` vs. `~0.2s`):** GPU plugin generates OpenCL C code and compiles it via the Intel Graphics Compiler (mitigated in production using `CACHE_DIR`).
-  - **Dispatch Overhead (`~300 µs`):** Host-to-device OpenCL command submission dwarfs ~39 µs of actual math. GPUs overtake CPUs only on large models or large batch sizes (high arithmetic intensity).
-- **Reading `benchmark_app` Metrics:**
-  - **Always trust `Median` latency** over `Average` (OS background interrupts cause `Max` spikes that skew the average).
-  - **Cold Start:** `First inference` (e.g., `12.78 ms`) is excluded from steady-state stats because it includes thread wake-up, page faults, and cache warm-up.
-  - **Throughput (FPS):** Total inputs processed per second:
+  - **Compile Time (`8,347 ms` vs. `163–449 ms`):** CPU JIT-assembles x86 instructions in memory in milliseconds; GPU generates OpenCL C source and compiles it via the Intel Graphics Compiler (mitigated in production by setting `CACHE_DIR` in `ov.Core()`).
+  - **Dispatch Overhead (`~300 µs`):** Host-to-device OpenCL command submission, driver handoff, and signaling dwarf ~39 µs of actual math. GPUs overtake CPUs only on large models or large batch sizes (high arithmetic intensity).
+- **How to Read `benchmark_app` Logs:**
+  - **Steps 4–7:** Check input/output shapes, dtypes, and `Compile model` time.
+  - **Step 8:** Focus on `PERFORMANCE_HINT`, `OPTIMAL_NUMBER_OF_INFER_REQUESTS`, `NUM_STREAMS`, `INFERENCE_NUM_THREADS`, `INFERENCE_PRECISION_HINT`, and `RUNTIME_REQUIREMENTS` (`isa=Intel AVX2 with Intel DL Boost`).
+  - **Step 10 (`First inference`):** Cold-start latency (e.g., `12.78 ms`) includes OS thread wake-up, page faults, and cache warm-up—excluded from steady-state stats.
+  - **Step 11 (`Median` vs. `Average`):** Always trust **`Median`** latency; Windows background interrupts cause `Max` spikes that skew `Average`.
+  - **Throughput (FPS):** Total inputs ("frames") processed per second:
     $$\text{Throughput} = \frac{\text{Count} \times \text{Batch Size}}{\text{Duration (s)}} = \frac{183,888 \times 1}{10.00023\text{ s}} = 18,388.37\text{ FPS}$$
+
+---
+
+## 12. Model Conversion & ONNX Basics (`lab2_onnx_basics.py`)
+
+- **What ONNX Is:** *Open Neural Network Exchange* (`.onnx`) is a framework-agnostic Protocol Buffers format storing **both the static computation graph and weights** in a single self-contained file (models >2 GB store weights in external data files alongside `.onnx`).
+- **Direct OpenVINO Execution:** OpenVINO's native C++ **ONNX Frontend** (`src/frontends/onnx/`) allows `core.read_model()`, `core.compile_model()`, and `benchmark_app` to load `.onnx` files directly—no manual `.xml`/`.bin` conversion required.
+- **ONNX vs. OpenVINO IR:**
+  - **ONNX:** Best for cross-runtime portability (OpenVINO, ONNX Runtime, TensorRT).
+  - **OpenVINO IR (`.xml`/`.bin` via `ov.convert_model` / `ovc`):** Best for production OpenVINO deployments—faster startup (skips ONNX frontend parsing) and built-in FP16 weight compression.
+- **Lab 2 Benchmark (`benchmark_app -m tiny_mlp.onnx -d CPU -hint latency -t 5 -pc`):**
+  - Exported with static input shape `[1, 128]` (`x`) and output `[1, 10]` (`logits`) — no `-shape` flag required.
+  - **Read / Compile:** `28.12 ms` read (`NETWORK_NAME: onnx_Frontend_IR`), `71.30 ms` compile.
+  - **Fusion & Kernel Selection:** `Gelu` fused (`NOT_RUN`), Layer 1 used `brgemm_avx2_f32` (`0.023 ms`), Layer 2 switched to lightweight `gemm_mlas_f32` (`0.002 ms`).
+  - **Performance:** Median latency dropped to **26.00 µs** (**14,531.49 FPS**).
