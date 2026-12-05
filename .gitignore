@@ -17,3 +17,13 @@ Thumbs.db
 
 # Local personal notes
 git_cheatsheet.md
+
+# C++ / CMake build artifacts
+build/
+*.exe
+*.obj
+*.pdb
+
+# Archives & OpenVINO model cache
+*.zip
+cache/
