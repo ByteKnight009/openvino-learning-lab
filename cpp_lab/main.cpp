@@ -11,28 +11,35 @@ int main(int argc, char *argv[])
     try
     {
         // 1. Initialize Core & read model
-        ov::Core core;
-        auto model = core.read_model(model_path);
+        ov::Core core;      // core has the hardware info where the model is saved and to be read from.
+        auto model = core.read_model(model_path);    // model is a pointer here that is why we are using '->'  below to invoke methods related to it.
 
         // Lock dynamic input shape [?,?] -> [1, 128]
         model->reshape(ov::PartialShape{1, 128});
 
         // 2. Compile for target device with LATENCY hint
-        auto compiled_model = core.compile_model(
+        auto compiled_model = core.compile_model(    
             model,
             device,
             ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
 
         // 3. Create InferRequest workspace
+        
+        // reserves the memory slots needed to hold your input numbers, temporary math results, and final output numbers.
         ov::InferRequest infer_request = compiled_model.create_infer_request();
+
 
         // 4. Wrap input buffer in zero-copy ov::Tensor
         std::vector<float> input_data(128, 0.5f);
-        ov::Tensor input_tensor(ov::element::f32, {1, 128}, input_data.data());
+        ov::Tensor input_tensor(ov::element::f32, {1, 128}, input_data.data());   // datatype , shape, address
+
+        // Connects input_tensor to the input slot of your infer_request workspace.
         infer_request.set_input_tensor(input_tensor);
 
         // Warmup run (eliminates cold-start overhead)
         infer_request.infer();
+
+        // float* data=input_data.data();  // address of input_data
 
         // 5. Benchmark 10,000 synchronous inferences
         constexpr int N = 10000;
