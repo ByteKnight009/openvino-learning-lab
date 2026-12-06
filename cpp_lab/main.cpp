@@ -1,11 +1,15 @@
 #include <chrono>                // For high-precision timing (measuring latency in microseconds)
-#include <iostream>              // For printing results and errors to the terminal
-#include <string>                // For std::string (safe C++ text handling)
-#include <vector>                // For std::vector (dynamic array to hold our input numbers)
+#include <iostream>              
+#include <string>                
+#include <vector>                
 #include <openvino/openvino.hpp> // Main OpenVINO C++ Runtime header
 
 // argc = number of command-line arguments typed (including the program name itself)
 // argv = array of C-style strings holding each argument (argv[0] is the .exe path)
+
+//example : .\build\Release\tiny_mlp_infer.exe ..\tiny_mlp.xml CPU
+
+
 int main(int argc, char *argv[])
 {
     // Read optional CLI arguments: ./tiny_mlp_infer [model_path] [device]
