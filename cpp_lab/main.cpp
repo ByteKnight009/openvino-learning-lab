@@ -3,11 +3,13 @@
 #include <vector>
 #include <openvino/openvino.hpp>
 
-int main(int argc, char* argv[]) {
+int main(int argc, char *argv[])
+{
     std::string model_path = (argc > 1) ? argv[1] : "../tiny_mlp.xml";
-    std::string device     = (argc > 2) ? argv[2] : "CPU";
+    std::string device = (argc > 2) ? argv[2] : "CPU";
 
-    try {
+    try
+    {
         // 1. Initialize Core & read model
         ov::Core core;
         auto model = core.read_model(model_path);
@@ -19,8 +21,7 @@ int main(int argc, char* argv[]) {
         auto compiled_model = core.compile_model(
             model,
             device,
-            ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY)
-        );
+            ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
 
         // 3. Create InferRequest workspace
         ov::InferRequest infer_request = compiled_model.create_infer_request();
@@ -36,7 +37,8 @@ int main(int argc, char* argv[]) {
         // 5. Benchmark 10,000 synchronous inferences
         constexpr int N = 10000;
         auto t0 = std::chrono::high_resolution_clock::now();
-        for (int i = 0; i < N; ++i) {
+        for (int i = 0; i < N; ++i)
+        {
             infer_request.infer();
         }
         auto t1 = std::chrono::high_resolution_clock::now();
@@ -45,16 +47,19 @@ int main(int argc, char* argv[]) {
 
         // 6. Read output logits
         ov::Tensor output_tensor = infer_request.get_output_tensor();
-        const float* logits = output_tensor.data<const float>();
+        const float *logits = output_tensor.data<const float>();
         size_t out_size = output_tensor.get_size();
 
         std::cout << "Device: " << device << "\n";
         std::cout << "Avg latency (" << N << " runs): " << avg_us << " us\n";
         std::cout << "Output logits (" << out_size << "): ";
-        for (size_t i = 0; i < out_size; ++i) {
+        for (size_t i = 0; i < out_size; ++i)
+        {
             std::cout << logits[i] << (i + 1 < out_size ? ", " : "\n");
         }
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception &e)
+    {
         std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }
